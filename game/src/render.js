@@ -1,723 +1,778 @@
-// The Keeper's Lamp — everything the player sees, painted on one canvas.
-// No images, no fonts from the network: every wall, ship, face and icon is
-// drawn here from shapes, so the game is a handful of files and loads
-// nothing at all. The room is 1280x720 logical pixels; the page scales it.
-import { FIELD, FLOOR_TOP, FLOOR_Y, HOTSPOTS, PALETTE, FONT, UI_FONT } from './config.js';
+// The Keeper's Lamp — the painted room: every pixel the player sees.
+// One export: render(ctx, world, t). The room is a fixed 1280x720 canvas;
+// the loop hands in the world and a clock for flicker, sway and shimmer.
+// The art is flat vector painting: warm dusk walls, a round window on the
+// night sea, a brass lamp, old Maren in her shawl, and Pip in his red cap.
+import { FIELD, FLOOR_Y, FLOOR_TOP, PIP, HOTSPOTS, PALETTE, FONT, UI_FONT } from './config.js';
+import { SCREEN_TITLE, SCREEN_END } from './world.js';
 import { createRandom } from './random.js';
-import { SCREEN_END, SCREEN_PLAY, SCREEN_TITLE } from './world.js';
 
-// Stars and grain, fixed once from a seed so every load paints the same sky.
-const skyRandom = createRandom(7);
-const STARS = Array.from({ length: 70 }, () => ({
-  x: 760 + skyRandom() * 260,
-  y: 60 + skyRandom() * 200,
-  r: 0.6 + skyRandom() * 1.4,
-  a: 0.35 + skyRandom() * 0.65,
-}));
-const GRAIN = Array.from({ length: 500 }, () => ({
-  x: skyRandom() * FIELD.width,
-  y: skyRandom() * FIELD.height,
-  a: skyRandom() * 0.05,
-}));
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function wrapText(ctx, text, maxWidth) {
-  const words = text.split(' ');
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = test;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-function drawWindow(ctx, world, t) {
-  const cx = 880;
-  const cy = 238;
-  const r = 150;
-  // Night sky.
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.clip();
-  const sky = ctx.createLinearGradient(0, cy - r, 0, cy + r);
-  sky.addColorStop(0, PALETTE.skyTop);
-  sky.addColorStop(1, PALETTE.skyBottom);
-  ctx.fillStyle = sky;
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-  // Stars and moon.
-  for (const star of STARS) {
-    ctx.globalAlpha = star.a * (0.8 + 0.2 * Math.sin(t * 0.7 + star.x));
-    ctx.fillStyle = '#e8eef7';
-    ctx.beginPath();
-    ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = PALETTE.moon;
-  ctx.beginPath();
-  ctx.arc(985, 130, 26, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.skyTop;
-  ctx.beginPath();
-  ctx.arc(975, 124, 22, 0, Math.PI * 2);
-  ctx.fill();
-  // Sea and three waiting ships.
-  ctx.fillStyle = PALETTE.sea;
-  ctx.fillRect(cx - r, 300, r * 2, 120);
-  ctx.strokeStyle = 'rgba(180, 210, 230, 0.25)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 4; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(cx - r, 316 + i * 22);
-    ctx.quadraticCurveTo(cx - 60 + i * 40, 310 + i * 22, cx + r, 318 + i * 22);
-    ctx.stroke();
-  }
-  const ships = [
-    { x: 800, y: 330, s: 1.0 },
-    { x: 905, y: 352, s: 0.8 },
-    { x: 995, y: 322, s: 0.65 },
-  ];
-  for (const ship of ships) {
-    const s = ship.s;
-    ctx.fillStyle = '#0a1420';
-    ctx.beginPath();
-    ctx.moveTo(ship.x - 34 * s, ship.y);
-    ctx.lineTo(ship.x + 34 * s, ship.y);
-    ctx.lineTo(ship.x + 24 * s, ship.y + 12 * s);
-    ctx.lineTo(ship.x - 24 * s, ship.y + 12 * s);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillRect(ship.x - 2 * s, ship.y - 34 * s, 4 * s, 34 * s);
-    ctx.beginPath();
-    ctx.moveTo(ship.x - 2 * s, ship.y - 34 * s);
-    ctx.lineTo(ship.x + 18 * s, ship.y - 8 * s);
-    ctx.lineTo(ship.x - 2 * s, ship.y - 8 * s);
-    ctx.closePath();
-    ctx.fill();
-    if (world.lampLit) {
-      // The ships answer the lamp, one warm lantern each.
-      ctx.fillStyle = '#ffd27a';
-      ctx.beginPath();
-      ctx.arc(ship.x, ship.y - 38 * s, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 210, 122, 0.5)';
-      ctx.beginPath();
-      ctx.moveTo(ship.x, ship.y + 12 * s);
-      ctx.lineTo(ship.x, ship.y + 52 * s);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-  // Brass ring and crossbars.
-  ctx.strokeStyle = PALETTE.brassDark;
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = PALETTE.brass;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(cx - r, cy);
-  ctx.lineTo(cx + r, cy);
-  ctx.moveTo(cx, cy - r);
-  ctx.lineTo(cx, cy + r);
-  ctx.stroke();
-}
-
-function drawTableAndLamp(ctx, world, t) {
-  // Table.
-  ctx.fillStyle = PALETTE.tableDark;
-  ctx.fillRect(170, 468, 360, 16);
-  ctx.fillStyle = PALETTE.table;
-  ctx.fillRect(176, 484, 348, 14);
-  ctx.fillStyle = PALETTE.tableDark;
-  ctx.fillRect(196, 498, 18, 58);
-  ctx.fillRect(486, 498, 18, 58);
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 5; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(176, 488 + i * 3);
-    ctx.lineTo(524, 488 + i * 3);
-    ctx.stroke();
-  }
-  // The great lamp: brass base, glass chamber, chimney.
-  const lx = 350;
-  const ly = 392;
-  const lit = world.lampLit;
-  const oiled = world.lampOiled;
-  if (lit) {
-    const glow = ctx.createRadialGradient(lx, ly, 10, lx, ly, 260);
-    glow.addColorStop(0, 'rgba(255, 184, 77, 0.55)');
-    glow.addColorStop(1, 'rgba(255, 184, 77, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 260, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.fillRect(lx - 34, ly + 52, 68, 12);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(lx - 26, ly + 38, 52, 16);
-  ctx.beginPath();
-  ctx.moveTo(lx - 14, ly + 38);
-  ctx.lineTo(lx - 8, ly - 46);
-  ctx.lineTo(lx + 8, ly - 46);
-  ctx.lineTo(lx + 14, ly + 38);
-  ctx.closePath();
-  ctx.fillStyle = lit ? PALETTE.lampCore : oiled ? '#7a6a4a' : PALETTE.glassDark;
-  ctx.fill();
-  if (lit) {
-    ctx.fillStyle = '#fff6cf';
-    ctx.beginPath();
-    ctx.ellipse(lx, ly + 6, 7, 16 + 3 * Math.sin(t * 5), 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(lx - 6, ly - 40);
-    ctx.lineTo(lx - 2, ly + 30);
-    ctx.stroke();
-  }
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.fillRect(lx - 10, ly - 58, 20, 14);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(lx - 16, ly - 62, 32, 6);
-}
-
-function drawShelfAndMatches(ctx, world) {
-  // Shelf by the door, with the box of matches.
-  ctx.fillStyle = PALETTE.tableDark;
-  ctx.fillRect(96, 336, 120, 12);
-  ctx.fillStyle = PALETTE.table;
-  ctx.fillRect(100, 348, 112, 8);
-  if (!world.matchesTaken) {
-    ctx.fillStyle = '#a33327';
-    roundRect(ctx, 128, 300, 46, 30, 3);
-    ctx.fill();
-    ctx.fillStyle = '#f5ead6';
-    ctx.font = 'bold 11px ' + UI_FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText('MATCHES', 151, 319);
-    ctx.fillStyle = '#f5ead6';
-    for (let i = 0; i < 4; i += 1) ctx.fillRect(132 + i * 10, 296, 3, 6);
-  }
-  // A small framed picture of a lighthouse, for the room's story: a striped
-  // tower with a lamp room and a dome, on a rocky base.
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.fillRect(216, 250, 74, 96);
-  ctx.fillStyle = '#22405a';
-  ctx.fillRect(222, 256, 62, 84);
-  // Rocks and sea.
-  ctx.fillStyle = '#3a2f28';
-  ctx.beginPath();
-  ctx.moveTo(222, 340);
-  ctx.lineTo(284, 340);
-  ctx.lineTo(272, 322);
-  ctx.lineTo(234, 322);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#2c5a78';
-  ctx.fillRect(222, 318, 62, 8);
-  // Striped tower.
-  ctx.fillStyle = '#e8e0cc';
-  ctx.fillRect(246, 272, 14, 50);
-  ctx.fillStyle = '#a33327';
-  ctx.fillRect(246, 282, 14, 8);
-  ctx.fillRect(246, 300, 14, 8);
-  // Lamp room, dome, and light.
-  ctx.fillStyle = '#2a2018';
-  ctx.fillRect(243, 262, 20, 10);
-  ctx.fillStyle = '#ffd27a';
-  ctx.fillRect(246, 264, 14, 6);
-  ctx.fillStyle = '#2a2018';
-  ctx.beginPath();
-  ctx.moveTo(241, 262);
-  ctx.lineTo(265, 262);
-  ctx.lineTo(260, 254);
-  ctx.lineTo(246, 254);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawOilCan(ctx, world) {
-  if (world.oilTaken) return;
-  const x = 566;
-  const y = 582;
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.beginPath();
-  ctx.ellipse(x, y + 22, 26, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.brass;
-  roundRect(ctx, x - 22, y - 18, 44, 40, 8);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(x + 20, y - 10);
-  ctx.quadraticCurveTo(x + 44, y - 22, x + 40, y - 38);
-  ctx.lineTo(x + 32, y - 38);
-  ctx.quadraticCurveTo(x + 34, y - 20, x + 18, y - 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.brassDark;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(x - 22, y + 2, 12, Math.PI * 0.5, Math.PI * 1.5);
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.fillRect(x - 8, y - 26, 16, 8);
-}
-
-function drawMaren(ctx, world, t) {
-  const x = 1020;
-  const feet = 556;
-  const bob = Math.sin(t * 1.4) * 1.5;
-  // Walking stick.
-  ctx.strokeStyle = '#6b4a2f';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(x + 52, feet - 108 + bob);
-  ctx.lineTo(x + 58, feet);
-  ctx.stroke();
-  // Shawl: a big readable triangle, the keeper's silhouette.
-  ctx.fillStyle = PALETTE.marenShawlDark;
-  ctx.beginPath();
-  ctx.moveTo(x - 52, feet);
-  ctx.lineTo(x - 30, feet - 150 + bob);
-  ctx.lineTo(x + 34, feet - 150 + bob);
-  ctx.lineTo(x + 54, feet);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = PALETTE.marenShawl;
-  ctx.beginPath();
-  ctx.moveTo(x - 40, feet - 6);
-  ctx.lineTo(x - 24, feet - 138 + bob);
-  ctx.lineTo(x + 28, feet - 138 + bob);
-  ctx.lineTo(x + 42, feet - 6);
-  ctx.closePath();
-  ctx.fill();
-  // Apron and hands.
-  ctx.fillStyle = '#e8dcc8';
-  ctx.beginPath();
-  ctx.moveTo(x - 16, feet - 96 + bob);
-  ctx.lineTo(x + 18, feet - 96 + bob);
-  ctx.lineTo(x + 24, feet - 8);
-  ctx.lineTo(x - 22, feet - 8);
-  ctx.closePath();
-  ctx.fill();
-  // Head, grey bun, kind face.
-  ctx.fillStyle = PALETTE.marenSkin;
-  ctx.beginPath();
-  ctx.arc(x + 2, feet - 168 + bob, 22, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.marenHair;
-  ctx.beginPath();
-  ctx.arc(x + 2, feet - 178 + bob, 20, Math.PI, 0);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(x + 2, feet - 192 + bob, 9, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#2a2018';
-  ctx.beginPath();
-  ctx.arc(x - 5, feet - 170 + bob, 2.4, 0, Math.PI * 2);
-  ctx.arc(x + 9, feet - 170 + bob, 2.4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#2a2018';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(x + 2, feet - 160 + bob, 6, 0.15 * Math.PI, 0.85 * Math.PI);
-  ctx.stroke();
-  if (world.lampLit) {
-    // She smiles wider when the lamp is lit.
-    ctx.beginPath();
-    ctx.arc(x + 2, feet - 162 + bob, 9, 0.1 * Math.PI, 0.9 * Math.PI);
-    ctx.stroke();
-  }
-}
-
-function drawPip(ctx, world) {
-  const pip = world.pip;
-  const feet = FLOOR_Y;
-  const x = pip.x;
-  const walk = pip.walking ? Math.sin(pip.walkPhase) * 7 : 0;
-  const bob = pip.walking ? Math.abs(Math.sin(pip.walkPhase)) * 2 : Math.sin(world.elapsed * 1.4) * 1;
-  ctx.save();
-  ctx.translate(x, feet - bob);
-  ctx.scale(pip.facing, 1);
-  // Legs.
-  ctx.strokeStyle = '#3a2a1c';
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(0, -34);
-  ctx.lineTo(-6 + walk, 0);
-  ctx.moveTo(0, -34);
-  ctx.lineTo(6 - walk, 0);
-  ctx.stroke();
-  // Coat.
-  ctx.fillStyle = PALETTE.pipCoat;
-  roundRect(ctx, -15, -66, 30, 36, 8);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.pipCoatDark;
-  ctx.fillRect(-15, -40, 30, 6);
-  // Satchel.
-  ctx.fillStyle = '#8a6420';
-  roundRect(ctx, -24, -48, 14, 18, 3);
-  ctx.fill();
-  // Head and cap.
-  ctx.fillStyle = PALETTE.pipSkin;
-  ctx.beginPath();
-  ctx.arc(2, -76, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.pipCap;
-  ctx.beginPath();
-  ctx.arc(2, -80, 13, Math.PI, 0);
-  ctx.fill();
-  ctx.fillRect(-12, -82, 28, 5);
-  ctx.fillStyle = '#2a2018';
-  ctx.beginPath();
-  ctx.arc(7, -77, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawHotspotGlow(ctx, world, t) {
-  const hover = world.hover;
-  if (!hover || hover === 'floor') return;
-  const spot = HOTSPOTS.find((s) => s.id === hover);
-  if (!spot) return;
-  const pulse = 0.55 + 0.25 * Math.sin(t * 3);
-  ctx.save();
-  ctx.globalAlpha = pulse;
-  ctx.strokeStyle = PALETTE.accent;
-  ctx.lineWidth = 3;
-  ctx.setLineDash([10, 8]);
-  if (spot.w !== undefined) {
-    roundRect(ctx, spot.x - spot.w / 2 - 8, spot.y - spot.h / 2 - 8, spot.w + 16, spot.h + 16, 18);
-  } else {
-    ctx.beginPath();
-    ctx.arc(spot.x, spot.y, spot.r + 6, 0, Math.PI * 2);
-  }
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawInventoryIcon(ctx, item, x, y, size) {
-  if (item === 'oil') {
-    ctx.fillStyle = PALETTE.brass;
-    roundRect(ctx, x + size * 0.2, y + size * 0.3, size * 0.55, size * 0.5, 4);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(x + size * 0.7, y + size * 0.35);
-    ctx.quadraticCurveTo(x + size * 0.95, y + size * 0.2, x + size * 0.9, y + size * 0.05);
-    ctx.lineTo(x + size * 0.8, y + size * 0.05);
-    ctx.quadraticCurveTo(x + size * 0.82, y + size * 0.25, x + size * 0.68, y + size * 0.38);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    ctx.fillStyle = '#a33327';
-    roundRect(ctx, x + size * 0.12, y + size * 0.3, size * 0.76, size * 0.45, 3);
-    ctx.fill();
-    ctx.fillStyle = '#f5ead6';
-    ctx.font = `bold ${Math.round(size * 0.16)}px ` + UI_FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText('MATCHES', x + size / 2, y + size * 0.62);
-    ctx.fillStyle = '#f5ead6';
-    for (let i = 0; i < 4; i += 1) ctx.fillRect(x + size * (0.22 + i * 0.16), y + size * 0.2, 2, 5);
-  }
-}
-
-function drawInventory(ctx, world) {
-  const y = 652;
-  ctx.fillStyle = PALETTE.inventory;
-  ctx.fillRect(0, y, FIELD.width, FIELD.height - y);
-  ctx.fillStyle = PALETTE.panelEdge;
-  ctx.fillRect(0, y, FIELD.width, 2);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = '600 13px ' + UI_FONT;
-  ctx.textAlign = 'left';
-  ctx.fillText('SATCHEL', 24, y + 24);
-  const slots = ['oil', 'matches'];
-  slots.forEach((item, i) => {
-    const x = 120 + i * 72;
-    const held = world.inventory.includes(item);
-    const selected = world.selected === item;
-    ctx.fillStyle = selected ? '#4a3416' : PALETTE.slot;
-    roundRect(ctx, x, y + 8, 56, 52, 8);
-    ctx.fill();
-    ctx.strokeStyle = selected ? PALETTE.accent : PALETTE.slotEdge;
-    ctx.lineWidth = selected ? 3 : 2;
-    roundRect(ctx, x, y + 8, 56, 52, 8);
-    ctx.stroke();
-    if (held) {
-      drawInventoryIcon(ctx, item, x, y + 8, 56);
-    } else {
-      ctx.fillStyle = '#5a4636';
-      ctx.font = '11px ' + UI_FONT;
-      ctx.textAlign = 'center';
-      ctx.fillText(item === 'oil' ? 'oil' : 'matches', x + 28, y + 40);
-    }
+// Fixed decoration, seeded so every run paints the same room: stars in the
+// window, seams between the floor planks, dust in the lamplight.
+const starDice = createRandom(11);
+const STARS = [];
+for (let i = 0; i < 48; i += 1) {
+  STARS.push({
+    x: 740 + starDice() * 280,
+    y: 96 + starDice() * 280,
+    r: 0.6 + starDice() * 1.3,
+    phase: starDice() * 6.28,
   });
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = '13px ' + UI_FONT;
-  ctx.textAlign = 'left';
-  const hint = world.selected
-    ? `Holding the ${world.selected === 'oil' ? 'oil can' : 'matches'} — click something to use it.`
-    : 'Click a thing in the room to walk to it. Click an item in your satchel, then click something to use it.';
-  ctx.fillText(hint, 300, y + 40);
-  if (world.lampOiled && !world.lampLit) {
-    ctx.fillStyle = PALETTE.accent;
-    ctx.font = '600 13px ' + UI_FONT;
-    ctx.fillText('The wick is oiled — it only needs a flame.', 300, y + 40);
+}
+const seamDice = createRandom(23);
+const SEAMS = [[], [], []];
+for (let band = 0; band < 3; band += 1) {
+  let x = 60 + seamDice() * 160;
+  while (x < 1240) {
+    SEAMS[band].push(x);
+    x += 170 + seamDice() * 130;
   }
 }
 
-function drawDialogue(ctx, world) {
-  if (!world.dialogue) return;
-  const x = 190;
-  const y = 508;
-  const w = 900;
-  const h = 128;
-  ctx.fillStyle = 'rgba(20, 13, 16, 0.92)';
-  roundRect(ctx, x, y, w, h, 12);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.panelEdge;
-  ctx.lineWidth = 2;
-  roundRect(ctx, x, y, w, h, 12);
-  ctx.stroke();
-  const { speaker, text } = world.dialogue;
-  ctx.textAlign = 'left';
-  let textY = y + 34;
-  if (speaker) {
-    ctx.fillStyle = PALETTE.accent;
-    ctx.font = '600 15px ' + UI_FONT;
-    ctx.fillText(speaker, x + 24, y + 30);
-    textY = y + 58;
-  }
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = '19px ' + FONT;
-  const lines = wrapText(ctx, text, w - 48);
-  lines.forEach((line, i) => ctx.fillText(line, x + 24, textY + i * 26));
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = '12px ' + UI_FONT;
-  ctx.textAlign = 'right';
-  ctx.fillText('click to continue ▼', x + w - 18, y + h - 12);
+// ---- small canvas helpers: each one leaves the path ready to fill/stroke ----
+function disc(c, x, y, r) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
 }
 
-function drawCursor(ctx, world) {
-  if (!world.mouse.inside || world.screen !== SCREEN_PLAY) return;
-  const { x, y } = world.mouse;
-  const hover = world.hover;
-  const spot = hover && hover !== 'floor' ? HOTSPOTS.find((s) => s.id === hover) : null;
-  ctx.save();
-  ctx.translate(x, y);
-  // Ring.
-  ctx.strokeStyle = spot ? PALETTE.accent : 'rgba(245, 234, 214, 0.8)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(0, 0, 13, 0, Math.PI * 2);
-  ctx.stroke();
-  // Glyph: what the click will answer.
-  ctx.fillStyle = spot ? PALETTE.accent : '#f5ead6';
-  ctx.strokeStyle = spot ? PALETTE.accent : '#f5ead6';
-  if (!spot) {
-    // Walk: a little boot.
-    ctx.beginPath();
-    ctx.moveTo(-6, 2);
-    ctx.lineTo(-6, -6);
-    ctx.lineTo(2, -6);
-    ctx.lineTo(2, -1);
-    ctx.lineTo(7, 3);
-    ctx.lineTo(7, 6);
-    ctx.lineTo(-6, 6);
-    ctx.closePath();
-    ctx.fill();
-  } else if (spot.kind === 'look') {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 7, 4.5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (spot.kind === 'talk') {
-    roundRect(ctx, -8, -7, 16, 11, 4);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-4, 4);
-    ctx.lineTo(-6, 9);
-    ctx.lineTo(0, 4);
-    ctx.closePath();
-    ctx.fill();
-  } else if (spot.kind === 'take') {
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 1, 6, Math.PI, 0);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-6, 1);
-    ctx.lineTo(-6, 6);
-    ctx.moveTo(-2, -3);
-    ctx.lineTo(-2, 6);
-    ctx.moveTo(2, -3);
-    ctx.lineTo(2, 6);
-    ctx.moveTo(6, 1);
-    ctx.lineTo(6, 5);
-    ctx.stroke();
-  } else {
-    // Use: a flame.
-    ctx.beginPath();
-    ctx.moveTo(0, -9);
-    ctx.quadraticCurveTo(6, -2, 5, 3);
-    ctx.quadraticCurveTo(4, 8, 0, 8);
-    ctx.quadraticCurveTo(-4, 8, -5, 3);
-    ctx.quadraticCurveTo(-6, -2, 0, -9);
-    ctx.fill();
-  }
-  // Label.
-  const label = spot ? spot.label : 'Walk here';
-  ctx.font = '600 13px ' + UI_FONT;
-  const w = ctx.measureText(label).width + 18;
-  ctx.fillStyle = 'rgba(20, 13, 16, 0.9)';
-  roundRect(ctx, 16, 8, w, 24, 6);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.text;
-  ctx.textAlign = 'left';
-  ctx.fillText(label, 25, 25);
-  ctx.restore();
+function hoop(c, x, y, r) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.stroke();
 }
 
-function drawRoom(ctx, world, t) {
-  // Wall.
-  const wall = ctx.createLinearGradient(0, 0, 0, FLOOR_TOP);
+function box(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.lineTo(x + w - r, y);
+  c.arcTo(x + w, y, x + w, y + r, r);
+  c.lineTo(x + w, y + h - r);
+  c.arcTo(x + w, y + h, x + w - r, y + h, r);
+  c.lineTo(x + r, y + h);
+  c.arcTo(x, y + h, x, y + h - r, r);
+  c.lineTo(x, y + r);
+  c.arcTo(x, y, x + r, y, r);
+  c.closePath();
+}
+
+function seg(c, x1, y1, x2, y2) {
+  c.beginPath();
+  c.moveTo(x1, y1);
+  c.lineTo(x2, y2);
+  c.stroke();
+}
+
+function shape(c, points) {
+  c.beginPath();
+  c.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i += 1) c.lineTo(points[i][0], points[i][1]);
+  c.closePath();
+}
+
+function label(c, text, x, y, font, color, align = 'left') {
+  c.font = font;
+  c.fillStyle = color;
+  c.textAlign = align;
+  c.textBaseline = 'alphabetic';
+  c.fillText(text, x, y);
+}
+
+function clampNum(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+// Split a line into as many rows as fit in maxW at the canvas's current font.
+function fold(c, text, maxW) {
+  const words = text.split(' ');
+  const rows = [];
+  let row = '';
+  for (const word of words) {
+    const trial = row === '' ? word : `${row} ${word}`;
+    if (c.measureText(trial).width <= maxW || row === '') row = trial;
+    else {
+      rows.push(row);
+      row = word;
+    }
+  }
+  if (row !== '') rows.push(row);
+  return rows;
+}
+
+// ---- the room: dusk walls, wainscot, plank floor, table, shelf, picture ----
+function paintRoom(c, world, t) {
+  const wall = c.createLinearGradient(0, 0, 0, FLOOR_TOP);
   wall.addColorStop(0, PALETTE.wallTop);
   wall.addColorStop(1, PALETTE.wallBottom);
-  ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, FIELD.width, FLOOR_TOP);
-  // Wainscot.
-  ctx.fillStyle = PALETTE.wainscot;
-  ctx.fillRect(0, 500, FIELD.width, 56);
-  ctx.fillStyle = PALETTE.brassDark;
-  ctx.fillRect(0, 498, FIELD.width, 4);
-  // Floor planks.
-  for (let i = 0; i < 6; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? PALETTE.floor : PALETTE.floorDark;
-    ctx.fillRect(0, FLOOR_TOP + i * 28, FIELD.width, 28);
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.moveTo(0, FLOOR_TOP + i * 28);
-    ctx.lineTo(FIELD.width, FLOOR_TOP + i * 28);
-    ctx.stroke();
+  c.fillStyle = wall;
+  c.fillRect(0, 0, FIELD.width, FLOOR_TOP);
+
+  // Wainscot: a darker band with a rail along its top edge.
+  c.fillStyle = PALETTE.wainscot;
+  c.fillRect(0, 498, FIELD.width, FLOOR_TOP - 498);
+  c.fillStyle = PALETTE.brassDark;
+  c.fillRect(0, 498, FIELD.width, 3);
+
+  // Floor planks: three bands, each a shade darker, seams seeded per band.
+  const bands = [
+    [FLOOR_TOP, 597, PALETTE.floorLight],
+    [597, 638, PALETTE.floor],
+    [638, 720, PALETTE.floorDark],
+  ];
+  for (let b = 0; b < bands.length; b += 1) {
+    const [top, bottom, color] = bands[b];
+    c.fillStyle = color;
+    c.fillRect(0, top, FIELD.width, bottom - top);
+    c.strokeStyle = 'rgba(20, 10, 6, 0.5)';
+    c.lineWidth = 2;
+    seg(c, 0, top, FIELD.width, top);
+    for (const sx of SEAMS[b]) {
+      c.strokeStyle = 'rgba(20, 10, 6, 0.35)';
+      seg(c, sx, top + 2, sx, bottom - 2);
+    }
   }
-  ctx.fillStyle = PALETTE.floorLight;
-  ctx.fillRect(0, FLOOR_TOP, FIELD.width, 4);
-  drawWindow(ctx, world, t);
-  drawShelfAndMatches(ctx, world);
-  drawTableAndLamp(ctx, world, t);
-  drawOilCan(ctx, world);
-  drawMaren(ctx, world, t);
-  drawPip(ctx, world);
-  // Warm wash when the lamp is lit.
-  if (world.lampLit) {
-    const wash = ctx.createRadialGradient(350, 392, 40, 640, 360, 900);
-    wash.addColorStop(0, 'rgba(255, 190, 90, 0.14)');
-    wash.addColorStop(1, 'rgba(255, 190, 90, 0)');
-    ctx.fillStyle = wash;
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  }
-  // Grain, the same every load.
-  ctx.fillStyle = '#000';
-  for (const dot of GRAIN) {
-    ctx.globalAlpha = dot.a;
-    ctx.fillRect(dot.x, dot.y, 1.4, 1.4);
-  }
-  ctx.globalAlpha = 1;
-  drawHotspotGlow(ctx, world, t);
+  c.strokeStyle = 'rgba(20, 10, 6, 0.6)';
+  c.lineWidth = 3;
+  seg(c, 0, FLOOR_TOP, FIELD.width, FLOOR_TOP);
+
+  // The long table the lamp stands on: slab top, apron, two legs.
+  c.fillStyle = PALETTE.table;
+  c.fillRect(145, 470, 335, 16);
+  c.fillStyle = PALETTE.tableDark;
+  c.fillRect(145, 486, 335, 14);
+  c.fillRect(168, 500, 18, FLOOR_TOP - 500);
+  c.fillRect(438, 500, 18, FLOOR_TOP - 500);
+  c.fillStyle = 'rgba(255, 220, 160, 0.12)';
+  c.fillRect(145, 470, 335, 3);
+
+  // The shelf by the door, holding the box of matches.
+  c.fillStyle = PALETTE.tableDark;
+  c.fillRect(70, 344, 120, 8);
+  c.fillRect(82, 352, 10, 14);
+  c.fillRect(168, 352, 10, 14);
+
+  // A framed picture of a lighthouse on the wall, brass frame.
+  c.fillStyle = PALETTE.brass;
+  c.fillRect(190, 250, 72, 110);
+  c.fillStyle = PALETTE.glassDark;
+  c.fillRect(197, 257, 58, 96);
+  c.fillStyle = '#274b63';
+  c.fillRect(197, 257, 58, 56);
+  c.fillStyle = PALETTE.sea;
+  c.fillRect(197, 313, 58, 40);
+  c.fillStyle = '#e8e2d4';
+  c.fillRect(219, 266, 14, 62);
+  c.fillStyle = PALETTE.pipCap;
+  c.fillRect(219, 276, 14, 10);
+  c.fillRect(219, 296, 14, 10);
+  c.fillStyle = PALETTE.brassDark;
+  c.fillRect(217, 260, 18, 6);
 }
 
-function drawTitle(ctx, world, t) {
-  ctx.fillStyle = 'rgba(16, 10, 18, 0.62)';
-  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.accent;
-  ctx.font = '600 20px ' + UI_FONT;
-  ctx.fillText('A TINY POINT-AND-CLICK TALE', FIELD.width / 2, 168);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = '64px ' + FONT;
-  ctx.fillText('The Keeper’s Lamp', FIELD.width / 2, 238);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = 'italic 21px ' + FONT;
-  ctx.fillText('Night has fallen, the great lamp is out, and three ships are waiting.', FIELD.width / 2, 282);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = '18px ' + UI_FONT;
-  const howto = [
-    'Click a thing in the room — Pip walks over and answers it.',
+// ---- the round window: night sky, moon, sea, three waiting ships ----
+function paintWindow(c, world, t) {
+  const cx = 880;
+  const cy = 238;
+  const r = 152;
+  c.save();
+  disc(c, cx, cy, r);
+  c.clip();
+
+  const sky = c.createLinearGradient(0, cy - r, 0, cy + r);
+  sky.addColorStop(0, PALETTE.skyTop);
+  sky.addColorStop(1, PALETTE.skyBottom);
+  c.fillStyle = sky;
+  c.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+  // Stars, twinkling slowly on the fixed clock.
+  for (const star of STARS) {
+    const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * 0.7 + star.phase));
+    c.globalAlpha = tw;
+    c.fillStyle = '#f4ead0';
+    disc(c, star.x, star.y, star.r);
+    c.fill();
+  }
+  c.globalAlpha = 1;
+
+  // A crescent moon in the upper right of the glass.
+  c.fillStyle = PALETTE.moon;
+  disc(c, 962, 158, 24);
+  c.fill();
+  c.fillStyle = PALETTE.skyTop;
+  disc(c, 972, 150, 20);
+  c.fill();
+
+  // The sea: a dark band with slow wave lines.
+  c.fillStyle = PALETTE.sea;
+  c.fillRect(cx - r, 312, r * 2, r);
+  c.strokeStyle = 'rgba(180, 210, 230, 0.25)';
+  c.lineWidth = 2;
+  for (let w = 0; w < 4; w += 1) {
+    const wy = 326 + w * 16;
+    const drift = Math.sin(t * 0.5 + w * 1.7) * 6;
+    seg(c, cx - r + 12 + drift, wy, cx + r - 12 + drift, wy);
+  }
+
+  // Three ships, lanterns swinging at their masts; lit, they dip in answer.
+  const ships = [
+    { x: 798, hull: 46, mast: 52 },
+    { x: 884, hull: 56, mast: 64 },
+    { x: 962, hull: 42, mast: 48 },
+  ];
+  for (let i = 0; i < ships.length; i += 1) {
+    const s = ships[i];
+    const dip = world.lampLit ? 7 : 0;
+    const sway = Math.sin(t * 0.8 + i * 2.1) * 2;
+    const deckY = 342 + dip;
+    c.fillStyle = '#0a1826';
+    shape(c, [
+      [s.x - s.hull / 2, deckY],
+      [s.x + s.hull / 2, deckY],
+      [s.x + s.hull / 2 - 8, deckY + 12],
+      [s.x - s.hull / 2 + 8, deckY + 12],
+    ]);
+    c.fill();
+    c.strokeStyle = '#0a1826';
+    c.lineWidth = 3;
+    seg(c, s.x, deckY, s.x, deckY - s.mast);
+    c.fillStyle = '#12283e';
+    shape(c, [
+      [s.x, deckY - s.mast],
+      [s.x, deckY - 8],
+      [s.x + 20 + sway, deckY - 8],
+    ]);
+    c.fill();
+    if (world.lampLit) {
+      const glow = c.createRadialGradient(s.x, deckY - s.mast - 4, 1, s.x, deckY - s.mast - 4, 16);
+      glow.addColorStop(0, 'rgba(255, 200, 90, 0.95)');
+      glow.addColorStop(1, 'rgba(255, 200, 90, 0)');
+      c.fillStyle = glow;
+      disc(c, s.x, deckY - s.mast - 4, 16);
+      c.fill();
+    }
+    c.fillStyle = world.lampLit ? PALETTE.lampCore : '#8a7a5a';
+    disc(c, s.x, deckY - s.mast - 4, 4);
+    c.fill();
+  }
+  c.restore();
+
+  // Brass ring and cross mullions over the glass.
+  c.strokeStyle = PALETTE.brass;
+  c.lineWidth = 10;
+  hoop(c, cx, cy, r);
+  c.strokeStyle = PALETTE.brassDark;
+  c.lineWidth = 2;
+  hoop(c, cx, cy, r - 7);
+  c.strokeStyle = PALETTE.brass;
+  c.lineWidth = 7;
+  seg(c, cx, cy - r, cx, cy + r);
+  seg(c, cx - r, cy, cx + r, cy);
+}
+
+// ---- the great lamp: brass, dark glass, and — once lit — gold fire ----
+function paintLamp(c, world, t) {
+  const lx = 350;
+  if (world.lampLit) {
+    const flick = 1 + 0.07 * Math.sin(t * 7) + 0.05 * Math.sin(t * 13.7);
+    const wash = c.createRadialGradient(lx, 392, 20, lx, 392, 430 * flick);
+    wash.addColorStop(0, 'rgba(255, 184, 77, 0.42)');
+    wash.addColorStop(0.55, 'rgba(255, 184, 77, 0.14)');
+    wash.addColorStop(1, 'rgba(255, 184, 77, 0)');
+    c.fillStyle = wash;
+    c.fillRect(0, 0, FIELD.width, FIELD.height);
+  }
+
+  // Brass foot and stem, standing on the table top.
+  c.fillStyle = PALETTE.brassDark;
+  c.fillRect(lx - 30, 462, 60, 8);
+  c.fillStyle = PALETTE.brass;
+  shape(c, [
+    [lx - 26, 470],
+    [lx + 26, 470],
+    [lx + 18, 448],
+    [lx - 18, 448],
+  ]);
+  c.fill();
+  c.fillStyle = PALETTE.brassDark;
+  c.fillRect(lx - 5, 420, 10, 30);
+
+  // The glass chamber: dark and cold, or warm with the flame inside.
+  const glass = c.createLinearGradient(lx - 22, 0, lx + 22, 0);
+  if (world.lampLit) {
+    glass.addColorStop(0, PALETTE.lampGlow);
+    glass.addColorStop(0.5, PALETTE.lampCore);
+    glass.addColorStop(1, PALETTE.lampGlow);
+  } else {
+    glass.addColorStop(0, '#22364a');
+    glass.addColorStop(0.5, PALETTE.glassDark);
+    glass.addColorStop(1, '#1c2f42');
+  }
+  c.fillStyle = glass;
+  box(c, lx - 22, 348, 44, 102, 10);
+  c.fill();
+  c.strokeStyle = PALETTE.brass;
+  c.lineWidth = 3;
+  box(c, lx - 22, 348, 44, 102, 10);
+  c.stroke();
+  // Brass collar and finial on top.
+  c.fillStyle = PALETTE.brass;
+  c.fillRect(lx - 26, 336, 52, 12);
+  disc(c, lx, 332, 7);
+  c.fill();
+
+  // The wick: black with old smoke, glistening once oiled.
+  c.fillStyle = '#14100c';
+  c.fillRect(lx - 3, 424, 6, 24);
+  if (world.lampOiled && !world.lampLit) {
+    c.strokeStyle = 'rgba(255, 240, 200, 0.9)';
+    c.lineWidth = 2;
+    seg(c, lx - 1, 428, lx - 1, 444);
+  }
+
+  // The flame: a teardrop that leans and flickers on the fixed clock.
+  if (world.lampLit) {
+    const lean = Math.sin(t * 5.3) * 3;
+    const tall = 34 + Math.sin(t * 9.1) * 3;
+    c.fillStyle = PALETTE.lampGlow;
+    c.beginPath();
+    c.moveTo(lx + lean, 424 - tall);
+    c.bezierCurveTo(lx + 13, 424 - tall * 0.55, lx + 9, 424, lx + lean, 424);
+    c.bezierCurveTo(lx - 9, 424, lx - 13, 424 - tall * 0.55, lx + lean, 424 - tall);
+    c.fill();
+    c.fillStyle = PALETTE.lampCore;
+    c.beginPath();
+    c.moveTo(lx + lean * 0.6, 424 - tall * 0.62);
+    c.bezierCurveTo(lx + 7, 424 - tall * 0.3, lx + 5, 424, lx + lean * 0.6, 424);
+    c.bezierCurveTo(lx - 5, 424, lx - 7, 424 - tall * 0.3, lx + lean * 0.6, 424 - tall * 0.62);
+    c.fill();
+  }
+}
+
+// ---- the oil can on the floor by the table, until Pip takes it ----
+function paintOilCan(c, world) {
+  if (world.oilTaken) return;
+  const ox = 566;
+  const oy = 582;
+  c.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  c.beginPath();
+  c.ellipse(ox, 602, 34, 6, 0, 0, Math.PI * 2);
+  c.fill();
+  // Spout, leaning up to the left.
+  c.strokeStyle = PALETTE.brassDark;
+  c.lineWidth = 7;
+  c.lineCap = 'round';
+  seg(c, ox - 18, oy - 6, ox - 38, oy - 26);
+  // Handle, a hoop on the right.
+  c.strokeStyle = PALETTE.brass;
+  c.lineWidth = 5;
+  c.beginPath();
+  c.arc(ox + 24, oy - 2, 12, -Math.PI / 2, Math.PI / 2);
+  c.stroke();
+  // The can itself: brass body, darker base, bright stripe.
+  const body = c.createLinearGradient(ox - 26, 0, ox + 26, 0);
+  body.addColorStop(0, PALETTE.brassDark);
+  body.addColorStop(0.5, PALETTE.brass);
+  body.addColorStop(1, PALETTE.brassDark);
+  c.fillStyle = body;
+  box(c, ox - 26, oy - 22, 52, 44, 8);
+  c.fill();
+  c.fillStyle = 'rgba(255, 240, 200, 0.35)';
+  c.fillRect(ox - 18, oy - 18, 6, 36);
+  c.fillStyle = PALETTE.brassDark;
+  c.fillRect(ox - 26, oy + 14, 52, 8);
+}
+
+// ---- the box of matches on the shelf, until Pip takes it ----
+function paintMatches(c, world) {
+  if (world.matchesTaken) return;
+  const mx = 150;
+  const my = 312;
+  // Three matchsticks poking out of the box.
+  for (let i = 0; i < 3; i += 1) {
+    const sx = mx - 14 + i * 12;
+    c.strokeStyle = '#d8c49a';
+    c.lineWidth = 4;
+    seg(c, sx, my + 2, sx + 2, my - 16);
+    c.fillStyle = i === 1 ? PALETTE.pipCap : '#b3543f';
+    disc(c, sx + 2, my - 18, 3.5);
+    c.fill();
+  }
+  // The red box, labelled.
+  c.fillStyle = '#a83a2e';
+  box(c, mx - 24, my, 48, 32, 3);
+  c.fill();
+  c.fillStyle = '#e8e2d4';
+  c.fillRect(mx - 24, my + 10, 48, 14);
+  label(c, 'MATCHES', mx, my + 21, 'bold 9px ' + UI_FONT, '#a83a2e', 'center');
+}
+
+// ---- old Maren in her shawl, by the window ----
+function paintMaren(c, world, t) {
+  const mx = 1020;
+  const breathe = Math.sin(t * 0.9) * 1.5;
+  // Her cane, leaning at her side.
+  c.strokeStyle = '#6b4a2e';
+  c.lineWidth = 4;
+  c.lineCap = 'round';
+  seg(c, 1088, 428, 1092, 536);
+  c.beginPath();
+  c.arc(1088, 426, 6, Math.PI, Math.PI * 2);
+  c.stroke();
+
+  // Shawl dress: wide at the hem, narrow at the shoulders.
+  c.fillStyle = PALETTE.marenShawl;
+  shape(c, [
+    [mx - 34, 372 + breathe * 0.4],
+    [mx + 34, 372 + breathe * 0.4],
+    [mx + 66, 536],
+    [mx - 66, 536],
+  ]);
+  c.fill();
+  // Folds in the shawl, darker lines down the dress.
+  c.strokeStyle = PALETTE.marenShawlDark;
+  c.lineWidth = 3;
+  seg(c, mx - 22, 392, mx - 34, 530);
+  seg(c, mx + 20, 392, mx + 30, 530);
+  seg(c, mx - 2, 396, mx - 6, 532);
+  // Her apron, pale against the shawl.
+  c.fillStyle = '#ddd3bd';
+  shape(c, [
+    [mx - 22, 400],
+    [mx + 22, 400],
+    [mx + 30, 536],
+    [mx - 30, 536],
+  ]);
+  c.fill();
+  c.strokeStyle = 'rgba(94, 44, 72, 0.5)';
+  c.lineWidth = 2;
+  seg(c, mx, 404, mx, 532);
+
+  // Head: grey hair in a bun, kind eyes, a smile.
+  c.fillStyle = PALETTE.marenSkin;
+  disc(c, mx, 344, 18);
+  c.fill();
+  c.fillStyle = PALETTE.marenHair;
+  c.beginPath();
+  c.arc(mx, 340, 18, Math.PI, Math.PI * 2);
+  c.fill();
+  disc(c, mx, 322, 9);
+  c.fill();
+  c.fillStyle = '#241a20';
+  disc(c, mx - 7, 343, 2);
+  c.fill();
+  disc(c, mx + 7, 343, 2);
+  c.fill();
+  c.strokeStyle = '#7a3b2e';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.arc(mx, 350, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+  c.stroke();
+  c.fillStyle = 'rgba(200, 110, 110, 0.45)';
+  disc(c, mx - 12, 351, 3.5);
+  c.fill();
+  disc(c, mx + 12, 351, 3.5);
+  c.fill();
+}
+
+// ---- Pip: red cap, teal coat, legs that swing while he walks ----
+function paintPip(c, world) {
+  const pip = world.pip;
+  const x = pip.x;
+  const feet = FLOOR_Y;
+  const swing = pip.walking ? Math.sin(pip.walkPhase) * 7 : 0;
+  const dir = pip.facing >= 0 ? 1 : -1;
+
+  // Legs, swinging opposite each other mid-stride.
+  c.fillStyle = '#22303a';
+  c.fillRect(x - 9 + swing, feet - 24, 7, 24);
+  c.fillRect(x + 2 - swing, feet - 24, 7, 24);
+  // Boots.
+  c.fillStyle = '#3a2a1a';
+  c.fillRect(x - 11 + swing, feet - 6, 11, 6);
+  c.fillRect(x + 2 - swing, feet - 6, 11, 6);
+
+  // Coat, teal with a darker hem and a brass button.
+  c.fillStyle = PALETTE.pipCoat;
+  box(c, x - PIP.width / 2, feet - PIP.height + 22, PIP.width, 38, 9);
+  c.fill();
+  c.fillStyle = PALETTE.pipCoatDark;
+  c.fillRect(x - PIP.width / 2, feet - 26, PIP.width, 6);
+  c.fillStyle = PALETTE.brass;
+  disc(c, x, feet - 44, 2.5);
+  c.fill();
+  // Arms at his sides, one carrying the satchel strap.
+  c.fillStyle = PALETTE.pipCoatDark;
+  c.fillRect(x - PIP.width / 2 - 4, feet - 52, 7, 26);
+  c.fillRect(x + PIP.width / 2 - 3, feet - 52, 7, 26);
+
+  // His little brown satchel, bouncing at his hip.
+  const satchelX = x - dir * 22;
+  c.fillStyle = '#6b4a2e';
+  box(c, satchelX - 8, feet - 46, 16, 18, 3);
+  c.fill();
+  c.fillStyle = PALETTE.brass;
+  c.fillRect(satchelX - 8, feet - 46, 16, 4);
+
+  // Head, and the red cap pulled low over one eye.
+  c.fillStyle = PALETTE.pipSkin;
+  disc(c, x, feet - PIP.height + 8, 11);
+  c.fill();
+  c.fillStyle = '#241a20';
+  disc(c, x + dir * 4 - 3, feet - PIP.height + 7, 1.6);
+  c.fill();
+  disc(c, x + dir * 4 + 4, feet - PIP.height + 7, 1.6);
+  c.fill();
+  c.fillStyle = PALETTE.pipCap;
+  c.beginPath();
+  c.arc(x, feet - PIP.height + 6, 11.5, Math.PI, Math.PI * 2);
+  c.fill();
+  c.fillRect(x - 12, feet - PIP.height + 4, 24, 4);
+  c.fillRect(x + dir * 8 - 4, feet - PIP.height + 4, 12, 4);
+}
+
+// ---- the satchel strip: two slots, the hint line, the held-out item ----
+function paintSatchel(c, world) {
+  c.fillStyle = PALETTE.inventory;
+  c.fillRect(0, 648, FIELD.width, 72);
+  c.strokeStyle = PALETTE.slotEdge;
+  c.lineWidth = 2;
+  seg(c, 0, 648, FIELD.width, 648);
+  label(c, 'SATCHEL', 25, 692, `bold 13px ${UI_FONT}`, PALETTE.muted);
+
+  const slots = [
+    { item: 'oil', x: 120 },
+    { item: 'matches', x: 192 },
+  ];
+  for (const slot of slots) {
+    const held = world.inventory.includes(slot.item);
+    const picked = world.selected === slot.item;
+    c.fillStyle = PALETTE.slot;
+    box(c, slot.x, 660, 56, 56, 10);
+    c.fill();
+    c.strokeStyle = picked ? PALETTE.accent : PALETTE.slotEdge;
+    c.lineWidth = picked ? 3 : 2;
+    box(c, slot.x, 660, 56, 56, 10);
+    c.stroke();
+    if (!held) continue;
+    if (slot.item === 'oil') {
+      c.fillStyle = PALETTE.brass;
+      box(c, slot.x + 14, 674, 26, 30, 5);
+      c.fill();
+      c.strokeStyle = PALETTE.brassDark;
+      c.lineWidth = 4;
+      seg(c, slot.x + 40, 680, slot.x + 48, 668);
+    } else {
+      for (let i = 0; i < 3; i += 1) {
+        c.strokeStyle = '#d8c49a';
+        c.lineWidth = 3;
+        seg(c, slot.x + 18 + i * 9, 680, slot.x + 19 + i * 9, 670);
+      }
+      c.fillStyle = '#a83a2e';
+      box(c, slot.x + 12, 680, 32, 24, 3);
+      c.fill();
+      label(c, 'MATCHES', slot.x + 28, 695, `bold 7px ${UI_FONT}`, '#e8e2d4', 'center');
+    }
+  }
+
+  label(
+    c,
+    'Click a thing in the room to walk to it. Click an item in your satchel, then click something to use it.',
+    640,
+    692,
+    `14px ${UI_FONT}`,
+    PALETTE.muted,
+    'center',
+  );
+}
+
+// ---- the dialogue box: who speaks, and what they say ----
+function paintDialogue(c, world) {
+  const talk = world.dialogue;
+  if (!talk) return;
+  const px = 190;
+  const py = 505;
+  const pw = 900;
+  const ph = 135;
+  c.fillStyle = PALETTE.panel;
+  c.globalAlpha = 0.97;
+  box(c, px, py, pw, ph, 12);
+  c.fill();
+  c.globalAlpha = 1;
+  c.strokeStyle = PALETTE.panelEdge;
+  c.lineWidth = 2;
+  box(c, px, py, pw, ph, 12);
+  c.stroke();
+
+  let textTop = py + 52;
+  if (talk.speaker) {
+    label(c, talk.speaker, px + 28, py + 30, `bold 15px ${UI_FONT}`, PALETTE.accent);
+    textTop = py + 62;
+  }
+  c.font = `22px ${FONT}`;
+  const rows = fold(c, talk.text, pw - 56);
+  for (let i = 0; i < rows.length; i += 1) {
+    label(c, rows[i], px + 28, textTop + i * 30, `22px ${FONT}`, PALETTE.text);
+  }
+  label(c, 'click to continue ▾', px + pw - 28, py + ph - 14, `13px ${UI_FONT}`, PALETTE.muted, 'right');
+}
+
+// ---- the hover ring and the label that names what the mouse is on ----
+function paintHover(c, world, t) {
+  if (!world.hover) return;
+  const spot = HOTSPOTS.find((s) => s.id === world.hover);
+  if (!spot) return;
+  const pulse = 0.65 + 0.35 * Math.sin(t * 3);
+  c.save();
+  c.globalAlpha = pulse;
+  c.strokeStyle = PALETTE.accent;
+  c.lineWidth = 3;
+  c.setLineDash([9, 8]);
+  if (spot.w !== undefined) {
+    box(c, spot.x - spot.w / 2 - 12, spot.y - spot.h / 2 - 12, spot.w + 24, spot.h + 24, 14);
+    c.stroke();
+  } else {
+    hoop(c, spot.x, spot.y, spot.r + 16);
+  }
+  c.restore();
+
+  // A dark pill naming the hotspot, tucked beside the mouse.
+  c.font = `14px ${UI_FONT}`;
+  const tw = c.measureText(spot.label).width;
+  const pillX = clampNum(world.mouse.x + 20, 8, FIELD.width - tw - 28);
+  const pillY = clampNum(world.mouse.y + 10, 8, FIELD.height - 34);
+  c.fillStyle = 'rgba(24, 16, 20, 0.92)';
+  box(c, pillX, pillY, tw + 20, 26, 8);
+  c.fill();
+  label(c, spot.label, pillX + 10, pillY + 18, `14px ${UI_FONT}`, '#f5ead6');
+}
+
+// ---- the custom cursor: a glyph that says what the click will answer ----
+function paintCursor(c, world) {
+  if (!world.mouse.inside) return;
+  const x = world.mouse.x;
+  const y = world.mouse.y;
+  const spot = world.hover ? HOTSPOTS.find((s) => s.id === world.hover) : null;
+  c.save();
+  c.translate(x, y);
+  c.lineJoin = 'round';
+  if (world.selected) {
+    c.strokeStyle = PALETTE.accent;
+    c.lineWidth = 2.5;
+    hoop(c, 0, 0, 13);
+    c.fillStyle = world.selected === 'oil' ? PALETTE.brass : '#a83a2e';
+    if (world.selected === 'oil') {
+      box(c, -5, -6, 10, 12, 2);
+      c.fill();
+    } else {
+      box(c, -6, -5, 12, 10, 2);
+      c.fill();
+    }
+  } else if (!spot || spot.kind === 'walk') {
+    c.fillStyle = '#f5ead6';
+    c.strokeStyle = '#241a20';
+    c.lineWidth = 1.5;
+    shape(c, [[0, 0], [0, 19], [5, 14], [9, 21], [11.5, 19], [7.5, 12], [13, 12]]);
+    c.fill();
+    c.stroke();
+  } else if (spot.kind === 'look') {
+    c.strokeStyle = '#f5ead6';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(0, 0, 11, 7, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = '#f5ead6';
+    disc(c, 0, 0, 3.5);
+    c.fill();
+  } else if (spot.kind === 'talk') {
+    c.fillStyle = '#f5ead6';
+    c.strokeStyle = '#241a20';
+    c.lineWidth = 1.5;
+    box(c, -11, -12, 22, 15, 6);
+    c.fill();
+    c.stroke();
+    shape(c, [[-6, 3], [2, 3], [-2, 10]]);
+    c.fill();
+    c.fillStyle = '#241a20';
+    disc(c, -5, -4.5, 1.6);
+    c.fill();
+    disc(c, 0, -4.5, 1.6);
+    c.fill();
+    disc(c, 5, -4.5, 1.6);
+    c.fill();
+  } else if (spot.kind === 'take') {
+    c.fillStyle = '#f5ead6';
+    c.strokeStyle = '#241a20';
+    c.lineWidth = 1.5;
+    disc(c, 0, 2, 8);
+    c.fill();
+    c.stroke();
+    disc(c, -6, -5, 3);
+    c.fill();
+    disc(c, 0, -7, 3);
+    c.fill();
+    disc(c, 6, -5, 3);
+    c.fill();
+  } else {
+    // use: a gold ring holding a drop of oil.
+    c.strokeStyle = PALETTE.accent;
+    c.lineWidth = 2.5;
+    hoop(c, 0, 0, 11);
+    c.fillStyle = PALETTE.accent;
+    c.beginPath();
+    c.moveTo(0, -8);
+    c.bezierCurveTo(4.5, -1, 4.5, 4, 0, 5);
+    c.bezierCurveTo(-4.5, 4, -4.5, -1, 0, -8);
+    c.fill();
+  }
+  c.restore();
+}
+
+// ---- the title screen: the tale, the rules, and the invitation ----
+function paintTitle(c, world, t) {
+  c.fillStyle = 'rgba(20, 16, 23, 0.62)';
+  c.fillRect(0, 0, FIELD.width, FIELD.height);
+  label(c, 'A TINY POINT-AND-CLICK TALE', 640, 160, `bold 20px ${UI_FONT}`, PALETTE.accent, 'center');
+  label(c, 'The Keeper\u2019s Lamp', 640, 238, `64px ${FONT}`, PALETTE.text, 'center');
+  label(c, 'Night has fallen, the great lamp is out, and three ships are waiting.', 640, 280, `italic 22px ${FONT}`, '#d8cbb8', 'center');
+  const rules = [
+    'Click a thing in the room \u2014 Pip walks over and answers it.',
     'Click Maren to talk, the oil can and matches to take them.',
     'Click an item in your satchel, then click the lamp to use it.',
   ];
-  howto.forEach((line, i) => ctx.fillText(line, FIELD.width / 2, 348 + i * 30));
-  ctx.fillStyle = 0.6 + 0.4 * Math.sin(t * 2.5) > 0 ? PALETTE.accent : PALETTE.accent;
-  ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 2.5);
-  ctx.font = '600 22px ' + UI_FONT;
-  ctx.fillText('— Click to begin —', FIELD.width / 2, 486);
-  ctx.globalAlpha = 1;
+  for (let i = 0; i < rules.length; i += 1) {
+    label(c, rules[i], 640, 342 + i * 32, `17px ${UI_FONT}`, '#f5ead6', 'center');
+  }
+  c.globalAlpha = 0.7 + 0.3 * Math.sin(t * 2.4);
+  label(c, '\u2014 Click to begin \u2014', 640, 484, `bold 22px ${UI_FONT}`, PALETTE.accent, 'center');
+  c.globalAlpha = 1;
 }
 
-function drawEnding(ctx, world) {
-  ctx.fillStyle = 'rgba(24, 14, 8, 0.55)';
-  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffe9a8';
-  ctx.font = '56px ' + FONT;
-  ctx.fillText('The light is back.', FIELD.width / 2, 250);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = 'italic 22px ' + FONT;
-  ctx.fillText('Three ships dip their lanterns. Maren is already asleep in her chair, smiling.', FIELD.width / 2, 296);
-  const seconds = Math.max(1, Math.round(world.endingAt));
-  const minutes = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  ctx.font = '18px ' + UI_FONT;
-  ctx.fillStyle = PALETTE.muted;
-  ctx.fillText(
-    `Lit in ${world.steps} moves · ${minutes > 0 ? `${minutes}m ` : ''}${secs}s of play`,
-    FIELD.width / 2,
-    344,
-  );
-  ctx.fillStyle = PALETTE.accent;
-  ctx.font = '600 20px ' + UI_FONT;
-  ctx.globalAlpha = 0.65 + 0.35 * Math.sin(world.elapsed * 2.5);
-  ctx.fillText('— Click to play again —', FIELD.width / 2, 420);
-  ctx.globalAlpha = 1;
+// ---- the ending screen: the light is back, and the count of the deed ----
+function paintEnding(c, world, t) {
+  c.fillStyle = 'rgba(30, 20, 12, 0.55)';
+  c.fillRect(0, 0, FIELD.width, FIELD.height);
+  label(c, 'The light is back.', 640, 256, `56px ${FONT}`, PALETTE.lampCore, 'center');
+  label(c, 'Three ships dip their lanterns. Maren is already asleep in her chair, smiling.', 640, 312, `italic 22px ${FONT}`, PALETTE.text, 'center');
+  const seconds = Math.round(world.endingAt || world.elapsed);
+  label(c, `Lit in ${world.steps} moves \u00b7 ${seconds}s of play`, 640, 352, `18px ${UI_FONT}`, PALETTE.muted, 'center');
+  c.globalAlpha = 0.7 + 0.3 * Math.sin(t * 2.4);
+  label(c, '\u2014 Click to play again \u2014', 640, 418, `bold 22px ${UI_FONT}`, PALETTE.accent, 'center');
+  c.globalAlpha = 1;
 }
 
-/** Paint the whole game for this moment. `t` is seconds, fixed in shot mode. */
+// ---- the whole frame, in paint order: room, things, people, words ----
 export function render(ctx, world, t) {
   ctx.clearRect(0, 0, FIELD.width, FIELD.height);
-  drawRoom(ctx, world, t);
-  if (world.screen === SCREEN_PLAY || world.screen === SCREEN_END) {
-    drawInventory(ctx, world);
-    drawDialogue(ctx, world);
-  }
-  if (world.screen === SCREEN_TITLE) drawTitle(ctx, world, t);
-  if (world.screen === SCREEN_END) drawEnding(ctx, world);
-  drawCursor(ctx, world);
+  paintRoom(ctx, world, t);
+  paintWindow(ctx, world, t);
+  paintLamp(ctx, world, t);
+  paintOilCan(ctx, world);
+  paintMatches(ctx, world);
+  paintMaren(ctx, world, t);
+  paintPip(ctx, world);
+  paintSatchel(ctx, world);
+  if (world.screen === 'play') paintDialogue(ctx, world);
+  if (world.screen === SCREEN_TITLE) paintTitle(ctx, world, t);
+  if (world.screen === SCREEN_END) paintEnding(ctx, world, t);
+  if (world.screen === 'play') paintHover(ctx, world, t);
+  paintCursor(ctx, world);
 }
